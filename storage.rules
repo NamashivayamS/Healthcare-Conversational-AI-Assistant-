@@ -1,0 +1,55 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isValidImage() {
+      return request.resource.contentType.matches('image/.*') &&
+             request.resource.size < 5 * 1024 * 1024; // 5MB limit
+    }
+    
+    function isValidDocument() {
+      return request.resource.contentType.matches('application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document') &&
+             request.resource.size < 10 * 1024 * 1024; // 10MB limit
+    }
+    
+    // Profile images - users can upload their own
+    match /profile-images/{userId}/{fileName} {
+      allow read: if true; // Public read for profile images
+      allow write: if isOwner(userId) && isValidImage();
+    }
+    
+    // Health documents - users can upload their own
+    match /health-documents/{userId}/{fileName} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) && isValidDocument();
+    }
+    
+    // Chat attachments - users can upload to their own conversations
+    match /chat-attachments/{userId}/{fileName} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) && 
+        (isValidImage() || isValidDocument());
+    }
+    
+    // Doctor documents - doctors can upload their own
+    match /doctor-documents/{doctorId}/{fileName} {
+      allow read: if true; // Public read for doctor documents
+      allow write: if isOwner(doctorId) && 
+        (isValidImage() || isValidDocument());
+    }
+    
+    // Default rule - deny all other access
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+} 

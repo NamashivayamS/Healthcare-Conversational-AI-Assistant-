@@ -1,0 +1,74 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isDoctor() {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/doctors/$(request.auth.uid));
+    }
+    
+    function isPatient() {
+      return isAuthenticated() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    
+    // Users collection - patients can manage their own profiles
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+      allow read: if isDoctor(); // Doctors can read patient profiles for appointments
+    }
+    
+    // Doctors collection - public read, doctors can manage their own profiles
+    match /doctors/{doctorId} {
+      allow read: if true; // Anyone can view doctor profiles
+      allow create: if isAuthenticated() && isOwner(doctorId);
+      allow update, delete: if isOwner(doctorId);
+    }
+    
+    // Appointments collection - complex access control
+    match /appointments/{appointmentId} {
+      // Patients can create appointments
+      allow create: if isAuthenticated();
+      
+      // Patients can read their own appointments
+      allow read: if isAuthenticated() && 
+        (resource.data.patientEmail == request.auth.token.email || 
+         isDoctor());
+      
+      // Doctors can update appointments they're assigned to
+      allow update: if isDoctor() && 
+        resource.data.doctorId == request.auth.uid;
+      
+      // Only doctors can delete appointments
+      allow delete: if isDoctor() && 
+        resource.data.doctorId == request.auth.uid;
+    }
+    
+    // Chat messages - users can only access their own conversations
+    match /chat_messages/{messageId} {
+      allow read, write: if isAuthenticated() && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // Health records - users can only access their own health data
+    match /health_records/{recordId} {
+      allow read, write: if isAuthenticated() && 
+        resource.data.userId == request.auth.uid;
+    }
+    
+    // System settings - admin only (if needed)
+    match /system_settings/{settingId} {
+      allow read: if true;
+      allow write: if false; // No writes for now
+    }
+  }
+} 
